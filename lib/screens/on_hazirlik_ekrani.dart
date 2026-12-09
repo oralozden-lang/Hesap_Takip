@@ -141,6 +141,10 @@ class _OnHazirlikEkraniState extends State<OnHazirlikEkrani>
   double _oncekiAnaKasaKalani = 0;
   double _otomatikDevredenFlot = 0;
   bool _kaydediliyor = false;
+  // Günü Kapat işlemi sürüyor mu (çift tıklama / paralel çağrı koruması)
+  bool _kapatmaSuruyor = false;
+  // Kapatılan günün tarihi — işlem başında sabitlenir
+  DateTime? _kapatmaTarihi;
   bool _degisiklikVar = false; // Kaydedilmemiş değişiklik var mı
   bool _gercekDegisiklikVar =
       false; // Kullanıcı gerçekten bir alan değiştirdi mi
@@ -6989,7 +6993,23 @@ Sayılarda virgülü noktaya çevir. Kanal bulunamazsa listeye ekleme.""";
     }
   }
 
+  // Günü Kapat — aynı anda yalnızca bir kapatma çalışır. İkinci çağrı
+  // (çift tıklama, zaman aşımı penceresi vb.) hiçbir şey yapmadan döner.
+  // Aksi halde ilk çağrı sonraki güne geçtikten sonra ikinci çağrı eski
+  // günün verisini yeni günün üzerine yazıyordu.
   Future<void> _kaydet() async {
+    if (_kapatmaSuruyor) return;
+    _kapatmaSuruyor = true;
+    _kapatmaTarihi = _secilenTarih;
+    try {
+      await _gunuKapatIslemi();
+    } finally {
+      _kapatmaSuruyor = false;
+      _kapatmaTarihi = null;
+    }
+  }
+
+  Future<void> _gunuKapatIslemi() async {
     // ── Geçmiş gün düzenlemesinde değişiklik onayı ───────────────────────────
     // Düzenleme modu açıkken (_duzenlemeAcik) ve değişiklik yapıldıysa
     // (_degisiklikVar) kullanıcıdan onay al.
@@ -7199,6 +7219,12 @@ Sayılarda virgülü noktaya çevir. Kanal bulunamazsa listeye ekleme.""";
     // ─────────────────────────────────────────────────────────────────────────
 
     if (!mounted) return;
+    // Onay/sorgu beklenirken ekrandaki tarih değiştiyse kaydetme —
+    // form artık başka günün verisini gösteriyor olabilir.
+    if (_kapatmaTarihi != null &&
+        _tarihKey(_kapatmaTarihi!) != _tarihKey(_secilenTarih)) {
+      return;
+    }
     setState(() => _kaydediliyor = true);
     try {
       final tarihKey = _tarihKey(_secilenTarih);
@@ -7766,7 +7792,7 @@ Sayılarda virgülü noktaya çevir. Kanal bulunamazsa listeye ekleme.""";
 
       // ── Zincirleme güncelleme
       await _zincirGuncelle(
-        baslangicTarihi: _secilenTarih,
+        baslangicTarihi: _kapatmaTarihi ?? _secilenTarih,
         yeniAnaKasaKalani: _anaKasaKalani,
         baslangicGunlukFlot: _flotTutari,
         yeniDovizKalanlari: {
